@@ -1,0 +1,4 @@
+RM;1;2
+Atuador & <Motor>;E63946;0;2;6;6
+"Cam 1";2A9D8F;0;1;4;4
+Sensor de temperatura muito longo;F4A261;1;2;8;8

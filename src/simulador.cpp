@@ -58,24 +58,18 @@ void Simulador::avancaTick()
 {
     int tickAtual = relogio.getTick();
 
-    // Prazo perdido: so adiciona a marcacao. a tarefa nao é interrompida e continua executando
+    // Prazo perdido: so adiciona a marcacao. a tarefa nao é interrompida e continua executando.
+    // O prazo e verificado para a instancia ativa E para as pendentes (ja liberadas, mas esperando
+    // a instancia anterior terminar): o X no Gantt aparece exatamente no instante do prazo absoluto.
     for (Tarefa &tarefa : tarefas)
     {
-        bool jaPerdeu = tarefa.getPerdeuPrazo();
-        tarefa.verificarPrazo(tickAtual);
-        if (!jaPerdeu && tarefa.getPerdeuPrazo())
+        const int novos = tarefa.verificarPrazos(tickAtual);
+        for (int i = 0; i < novos; i++)
             eventos.push_back({tickAtual, tarefa.getId(), TipoEvento::PRAZO_PERDIDO});
     }
 
-    // Ativa as tarefas que chegam neste instante.
-    for (Tarefa &tarefa : tarefas)
-    {
-        if (tarefa.deveExecutar(tickAtual))
-        {
-            tarefa.ativar(tickAtual);
-            eventos.push_back({tickAtual, tarefa.getId(), TipoEvento::CHEGADA});
-        }
-    }
+    // Libera as instancias que chegam neste instante (nominal) e promove as pendentes.
+    liberarTarefas(tickAtual);
 
     // Guarda as execucoes concluidas antes do tick, para detectar quem terminou
     vector<int> execAntes;
@@ -102,6 +96,23 @@ void Simulador::avancaTick()
 
     // Salva o estado final do tick.
     salvaHistoricoTick();
+}
+
+void Simulador::liberarTarefas(int tick)
+{
+    for (Tarefa &tarefa : tarefas)
+    {
+        // 1) Ativacao periodica NOMINAL: acontece no instante certo mesmo que a instancia
+        //    anterior ainda nao tenha terminado (nesse caso a nova fica pendente).
+        if (tarefa.deveLiberar(tick))
+        {
+            tarefa.liberar(tick);
+            eventos.push_back({tick, tarefa.getId(), TipoEvento::CHEGADA}); // chegada no instante exato
+        }
+
+        // 2) Se a instancia anterior terminou no tick passado, a pendente mais antiga comeca agora.
+        tarefa.iniciarInstanciaPendente();
+    }
 }
 
 void Simulador::retrocedeTick()
@@ -148,7 +159,7 @@ void Simulador::retrocedeTick()
         cpu.incrementaTempoDesligado(salva.tempoDesligado);
 
         // Localiza e reassocia à CPU a tarefa registrada no histórico.
-        if (salva.idTarefaAtual != -1)
+        if (!salva.idTarefaAtual.empty())
         {
             for (Tarefa &tarefa : tarefas)
             {
@@ -220,7 +231,7 @@ void Simulador::escalonarCPUs()
         Tarefa *atual = cpu.getTarefaAtual();
         if (atual && find(escolhidas.begin(), escolhidas.end(), atual) == escolhidas.end())
             cpu.liberar();
-    }
+    } //se nao encontrar retorna escolhidas.end() e libera a cpu
 
     // As escolhidas que ainda nao estao em nenhuma CPU ocupam uma CPU livre.
     // As que ja estao executando ficam onde estao (sem migracao entre CPUs)
@@ -335,7 +346,7 @@ void Simulador::salvaHistoricoTick()
         salva.id = cpu.getId();
         salva.idTarefaAtual = cpu.getTarefaAtual()
                                   ? cpu.getTarefaAtual()->getId()
-                                  : -1;
+                                  : string();
         salva.ligado = cpu.getLigado();
         salva.emUso = cpu.getEmUso();
         salva.tempoDesligado = cpu.getTempoDesligado();
@@ -352,7 +363,7 @@ int Simulador::getTickAtual() const
     return relogio.getTick();
 }
 
-const vector<vector<int>> &Simulador::getHistoricoGantt() const
+const vector<vector<string>> &Simulador::getHistoricoGantt() const
 {
     return historicoGantt;
 }
@@ -369,14 +380,14 @@ const vector<Tarefa> &Simulador::getTarefas() const
 
 void Simulador::salvarTickGantt()
 {
-    vector<int> linha;
+    vector<string> linha;
 
-    // Cada posição representa uma CPU: salva o ID da tarefa executada
-    // ou -1 quando a CPU está ociosa.
+    // Cada posição representa uma CPU: salva o ID (string) da tarefa executada
+    // ou "" (vazio) quando a CPU está ociosa.
     for (const CPU &cpu : cpus)
         linha.push_back(cpu.getTarefaAtual()
                             ? cpu.getTarefaAtual()->getId()
-                            : -1);
+                            : string());
 
     // Cada linha corresponde a um tick da simulação.
     historicoGantt.push_back(linha);
@@ -402,15 +413,8 @@ void Simulador::reiniciar()
     criaCPUS();
     criaEscalonador();
 
-    // Ativa as tarefas que chegam no tick inicial.
-    for (Tarefa &tarefa : tarefas)
-    {
-        if (tarefa.deveExecutar(0))
-        {
-            tarefa.ativar(0);
-            eventos.push_back({0, tarefa.getId(), TipoEvento::CHEGADA}); // registra a chegada no instante inicial
-        }
-    }
+    // Libera as tarefas que chegam no tick inicial (registra a chegada no instante 0).
+    liberarTarefas(0);
 
     // Atualiza a fila e registra o estado inicial.
     atualizaFilaDeProntas();
@@ -455,7 +459,7 @@ void Simulador::definirTarefas(const std::vector<Tarefa> &tarefas)
     // e o arquivo de configuracao pode trazer as tarefas em qualquer ordem.
     sort(tarefasIniciais.begin(), tarefasIniciais.end(),
          [](const Tarefa &a, const Tarefa &b)
-         { return a.getId() < b.getId(); });
+         { return idMenor(a.getId(), b.getId()); });
 
     this->tarefas = tarefasIniciais;
 }
@@ -475,7 +479,7 @@ void Simulador::atualizarHistoricoAtual()
     {
         EstadoCPU salva;
         salva.id = cpu.getId();
-        salva.idTarefaAtual = cpu.getTarefaAtual() ? cpu.getTarefaAtual()->getId() : -1;
+        salva.idTarefaAtual = cpu.getTarefaAtual() ? cpu.getTarefaAtual()->getId() : string();
         salva.ligado = cpu.getLigado();
         salva.emUso = cpu.getEmUso();
         salva.tempoDesligado = cpu.getTempoDesligado();
@@ -537,9 +541,9 @@ void Simulador::definirQuantum(int novoQuantum)
 
 // um retrocesso/avanço restaure também a alteração manual feita pelo usuário.
 // Edita a tarefa e salva as alteracoes no historico.
-bool Simulador::editarTarefa(int id, const EdicaoTarefa &edicao, string &erro)
+bool Simulador::editarTarefa(const string &id, const EdicaoTarefa &edicao, string &erro)
 {
-    auto it = find_if(tarefas.begin(), tarefas.end(), [id](const Tarefa &t)
+    auto it = find_if(tarefas.begin(), tarefas.end(), [&id](const Tarefa &t)
                       { return t.getId() == id; });
     if (it == tarefas.end())
     {
@@ -725,21 +729,21 @@ bool Simulador::editarTarefa(int id, const EdicaoTarefa &edicao, string &erro)
 ========================================================================
 */
 
-vector<int> Simulador::idsTarefasNasCPUs() const
+vector<string> Simulador::idsTarefasNasCPUs() const
 {
-    vector<int> ids;
+    vector<string> ids;
     for (const CPU &cpu : cpus)
-        ids.push_back(cpu.getTarefaAtual() ? cpu.getTarefaAtual()->getId() : -1);
+        ids.push_back(cpu.getTarefaAtual() ? cpu.getTarefaAtual()->getId() : string());
     return ids;
 }
 
-void Simulador::religarCPUs(const vector<int> &idsPorCpu)
+void Simulador::religarCPUs(const vector<string> &idsPorCpu)
 {
     // Depois de mexer no vector 'tarefas' os objetos mudaram de endereco: procura cada tarefa
     // pelo id e reaponta a CPU que a executava.
     for (size_t i = 0; i < cpus.size() && i < idsPorCpu.size(); i++)
     {
-        if (idsPorCpu[i] < 0)
+        if (idsPorCpu[i].empty())
             continue;
         for (Tarefa &tarefa : tarefas)
             if (tarefa.getId() == idsPorCpu[i])
@@ -760,19 +764,26 @@ void Simulador::regravarHistoricoAtual()
     salvaHistoricoTick();
 }
 
-bool Simulador::adicionarTarefa(int id, const string &cor, int ingresso, int duracao,
+bool Simulador::adicionarTarefa(const string &idDigitado, const string &cor, int ingresso, int duracao,
                                 int periodo, int prazo, string &erro)
 {
     // Validacoes: cada uma devolve uma justificativa clara (requisito 3.1/3.4).
-    if (id <= 0)
+    // O ID e uma string: e normalizado (sem espacos nas pontas, em MAIUSCULAS) como no arquivo.
+    const string id = normalizarId(idDigitado);
+    if (id.empty())
     {
-        erro = "O ID deve ser maior que zero.";
+        erro = "O ID nao pode ser vazio.";
+        return false;
+    }
+    if (id.find(';') != string::npos)
+    {
+        erro = "O ID nao pode conter o caractere ';' (separador do arquivo de configuracao).";
         return false;
     }
     for (const Tarefa &t : tarefas)
         if (t.getId() == id)
         {
-            erro = "Ja existe uma tarefa com o ID " + to_string(id) + ".";
+            erro = "Ja existe uma tarefa com o ID \"" + id + "\".";
             return false;
         }
     string novaCor;
@@ -793,7 +804,7 @@ bool Simulador::adicionarTarefa(int id, const string &cor, int ingresso, int dur
         return false;
     }
 
-    const vector<int> idsCpu = idsTarefasNasCPUs();
+    const vector<string> idsCpu = idsTarefasNasCPUs();
 
     // Insere na simulacao atual e na copia inicial (para a tarefa sobreviver a "Resetar").
     tarefas.emplace_back(id, novaCor, ingresso, duracao, periodo, prazo);
@@ -801,7 +812,7 @@ bool Simulador::adicionarTarefa(int id, const string &cor, int ingresso, int dur
 
     // Mantem a ordem por ID: o Gantt e a legenda dependem dela.
     auto porId = [](const Tarefa &a, const Tarefa &b)
-    { return a.getId() < b.getId(); };
+    { return idMenor(a.getId(), b.getId()); };
     sort(tarefas.begin(), tarefas.end(), porId);
     sort(tarefasIniciais.begin(), tarefasIniciais.end(), porId);
 
@@ -813,9 +824,9 @@ bool Simulador::adicionarTarefa(int id, const string &cor, int ingresso, int dur
     return true;
 }
 
-bool Simulador::removerTarefa(int id, string &erro)
+bool Simulador::removerTarefa(const string &id, string &erro)
 {
-    auto it = find_if(tarefas.begin(), tarefas.end(), [id](const Tarefa &t)
+    auto it = find_if(tarefas.begin(), tarefas.end(), [&id](const Tarefa &t)
                       { return t.getId() == id; });
     if (it == tarefas.end())
     {
@@ -835,11 +846,11 @@ bool Simulador::removerTarefa(int id, string &erro)
         return false;
     }
 
-    const vector<int> idsCpu = idsTarefasNasCPUs();
+    const vector<string> idsCpu = idsTarefasNasCPUs();
 
     tarefas.erase(it);
     tarefasIniciais.erase(remove_if(tarefasIniciais.begin(), tarefasIniciais.end(),
-                                    [id](const Tarefa &t)
+                                    [&id](const Tarefa &t)
                                     { return t.getId() == id; }),
                           tarefasIniciais.end());
 

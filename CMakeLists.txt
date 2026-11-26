@@ -39,6 +39,7 @@ set(CORE_SOURCES
     src/escalonadorPrioridade.cpp
     src/registroEscalonadores.cpp
     src/exportadorGantt.cpp
+    src/abrirArquivo.cpp
 )
 
 # =========================

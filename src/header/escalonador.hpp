@@ -12,7 +12,7 @@ class Escalonador
 public:
     virtual ~Escalonador() = default;
 
-    // Recebe as tarefas candidatas e devolve a escolhida (ou nullptr para deixar a CPU ociosa)
+    // Recebe as tarefas candidatas e devolve a escolhida (ou nullptr para deixar a CPU desligada)
     /*o escalonador é apenas uma função que retorna qual é a
     próxima tarefa a ser executada*/
     virtual Tarefa *selecionar(const std::vector<Tarefa *> &prontas) = 0;
@@ -25,4 +25,4 @@ public:
     // sempre produz o mesmo sorteio. Isso garante que avancar depois de retroceder repita
     // exatamente o que ja tinha sido simulado (requisito 1.5.2). Padrao: ignora (sem sorteio).
     virtual void definirSemente(unsigned long long /*semente*/) {}
-};
+};

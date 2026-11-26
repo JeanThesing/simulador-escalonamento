@@ -23,4 +23,4 @@ bool carregarConfiguracao(const std::string &caminho, Configuracao &config);
 simulação ou do software em si. Esses valores padrão devem ser sobrescritos por
 valores indicados pelo usuário, tanto na hora de carregar o arquivo de configuração
 como também nas telas que permite a modificação dos parâmetros da simulação.
-*/
+*/

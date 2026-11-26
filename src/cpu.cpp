@@ -101,4 +101,4 @@ bool CPU::getLigado() const {
 
 int CPU::getTempoDesligado() const {
     return tempoDesligado;
-}
+}

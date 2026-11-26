@@ -29,6 +29,6 @@ public:
     // O simulador consulta dps de selecionar() para marcar o evento no grafico gant
     bool houveSorteio() const override { return sorteou; }
 
-    // Define a semente usada no sorteio (criterio 5), tornando-o reproduzivel (ver Escalonador).
+    // Define a semente usada no sorteio (criterio 5), tornando-o reproduzivel
     void definirSemente(unsigned long long novaSemente) override { semente = novaSemente; }
-};
+};

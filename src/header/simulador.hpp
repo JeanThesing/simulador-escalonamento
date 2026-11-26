@@ -54,15 +54,18 @@ private:
     Relogio relogio = Relogio();
     std::vector<Tarefa> tarefas;                         // todas as tarefas
     std::vector<CPU> cpus;                               // todas as cpus
-    std::vector<int> filaDeProntas = std::vector<int>(); // fila com o ids das tarefas prontas (vector para poder ordenar as tarefas de acordo com o algoritmo de escalonamento)
-    std::vector<std::vector<int>> historicoGantt;
+    std::vector<std::string> filaDeProntas;              // fila com os ids (string) das tarefas prontas (vector para poder ordenar as tarefas de acordo com o algoritmo de escalonamento)
+    std::vector<std::vector<std::string>> historicoGantt; // historicoGantt[tick][cpu] = id da tarefa ("" = CPU sem tarefa)
     void salvarTickGantt();
     void atualizarHistoricoAtual();
     // Quando o vector 'tarefas' muda (adicionar/remover/ordenar), os ponteiros Tarefa* guardados
     // nas CPUs deixam de valer. Estes dois metodos guardam o id da tarefa de cada CPU antes da
     // mudanca e reapontam as CPUs para os novos objetos depois dela.
-    std::vector<int> idsTarefasNasCPUs() const;
-    void religarCPUs(const std::vector<int> &idsPorCpu);
+    std::vector<std::string> idsTarefasNasCPUs() const;
+    void religarCPUs(const std::vector<std::string> &idsPorCpu);
+    // Inicio de cada tick (e tick 0): libera as instancias cujo instante NOMINAL de ativacao chegou
+    // e promove as instancias pendentes cuja anterior ja terminou. Registra os eventos de CHEGADA.
+    void liberarTarefas(int tick);
     // Substitui o ultimo snapshot do historico pelo estado atual (mudancas manuais no tick atual).
     void regravarHistoricoAtual();
     std::vector<Tarefa> tarefasIniciais; // tarefas lidas do arquivo de configuracao
@@ -81,12 +84,12 @@ public:
     void definirQuantidadeCPUs(int quantidade);
     void definirQuantum(int quantum);
     // Permite editar uma tarefa no estado atual; retorna false se a alteração for inválida.
-    bool editarTarefa(int id, const EdicaoTarefa &edicao, std::string &erro);
+    bool editarTarefa(const std::string &id, const EdicaoTarefa &edicao, std::string &erro);
     // Adiciona uma tarefa nova durante (ou antes de) a simulacao; false + 'erro' se for invalida.
-    bool adicionarTarefa(int id, const std::string &cor, int ingresso, int duracao,
+    bool adicionarTarefa(const std::string &id, const std::string &cor, int ingresso, int duracao,
                          int periodo, int prazo, std::string &erro);
     // Remove uma tarefa que ainda nao foi ativada; false + 'erro' explicando o motivo se nao der.
-    bool removerTarefa(int id, std::string &erro);
+    bool removerTarefa(const std::string &id, std::string &erro);
     // Substitui TODA a configuracao (algoritmo, quantum, CPUs e tarefas) e reinicia a simulacao.
     // Usado ao carregar outro arquivo de configuracao sem fechar o programa.
     void reconfigurar(int qtdeCpus, int quantum, const std::string &algoritmo,
@@ -102,18 +105,18 @@ public:
     void salvaHistoricoTick();
 
     int getTickAtual() const;
-    const std::vector<std::vector<int>> &getHistoricoGantt() const;
+    const std::vector<std::vector<std::string>> &getHistoricoGantt() const;
     const std::vector<EstadoSistema> &getHistorico() const { return historico; }
-    // O histórico terá esta estrutura: historicoGantt[tick][idCPU] = id da tarefa executada
-    // por exemplo:
+    // O histórico terá esta estrutura: historicoGantt[tick][idCPU] = id (string) da tarefa executada
+    // ("" = CPU ociosa). Por exemplo:
     // {
-    //     {-1, -1}, // Tick 0: ambas ociosas
-    //     {  1, -1}, // Tick 1: CPU 0 executou tarefa 1
-    //     {  1,  2}  // Tick 2: CPU 0 executou tarefa 1; CPU 1 executou tarefa 2
+    //     {"",   ""  }, // Tick 0: ambas ociosas
+    //     {"T1", ""  }, // Tick 1: CPU 0 executou a tarefa T1
+    //     {"T1", "T2"}  // Tick 2: CPU 0 executou T1; CPU 1 executou T2
     // }
 
     // Ids das tarefas na fila de prontas global (debugger - requisito 1.5.1)
-    const std::vector<int> &getFilaDeProntas() const { return filaDeProntas; }
+    const std::vector<std::string> &getFilaDeProntas() const { return filaDeProntas; }
     const std::vector<CPU> &getCPUs() const;
     const std::vector<Tarefa> &getTarefas() const;
     const std::vector<EventoGantt> &getEventos() const { return eventos; }
@@ -126,4 +129,4 @@ public:
     bool executarCompleto(int limiteTicks = 10000); // roda ate o fim; false se estourou o limite
 };
 
-// fila de prontos
+// fila de prontos

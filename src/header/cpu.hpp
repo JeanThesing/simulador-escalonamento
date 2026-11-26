@@ -37,4 +37,4 @@ public:
     int getTempoDesligado() const;
 };
 
-// fila de prontos
+// fila de prontos

@@ -2,6 +2,7 @@
 #include "header/leitorConfig.hpp"
 #include "header/interfaceGrafica.hpp"
 #include "header/exportadorGantt.hpp"
+#include "header/abrirArquivo.hpp"
 #include <filesystem>
 #include <algorithm>
 #include <time.h>
@@ -12,7 +13,11 @@ bool testeLeitor(const string &caminho, Configuracao &config);
 // Gera o Gantt da simulacao em SVG (requisito 2.4) e devolve a mensagem para mostrar ao usuario.
 // O arquivo e salvo na pasta de onde o programa foi executado; a mensagem mostra o caminho completo
 // para o usuario saber onde encontrar a imagem.
-static string exportarGantt(const Simulador &simulador, const string &prefixo)
+//
+// 'ultimoGantt' recebe o caminho ABSOLUTO do arquivo gerado. A interface usa esse caminho nos
+// botoes "Abrir Gantt (SVG)" e "Abrir pasta", entao o usuario nao precisa procurar o arquivo
+// na pasta do projeto. So e atualizado quando o arquivo foi realmente gravado.
+static string exportarGantt(const Simulador &simulador, const string &prefixo, filesystem::path &ultimoGantt)
 {
     const string arquivo = "gantt.svg";
     string erro;
@@ -20,9 +25,12 @@ static string exportarGantt(const Simulador &simulador, const string &prefixo)
     if (!exportarGanttSVG(simulador, arquivo, erro))
         return prefixo + "Nao foi possivel salvar a imagem: " + erro;
 
-    error_code ec; // sem excecao: se nao der para obter o caminho absoluto, mostra so o nome
+    error_code ec; // sem excecao: se nao der para obter o caminho absoluto, usa o relativo
     filesystem::path completo = filesystem::absolute(arquivo, ec);
-    return prefixo + "Imagem salva em: " + (ec ? arquivo : completo.string());
+    ultimoGantt = ec ? filesystem::path(arquivo) : completo;
+    // u8string() garante UTF-8 na tela mesmo no Windows (string() usaria a pagina de codigo local)
+    const auto texto = ultimoGantt.u8string();
+    return prefixo + "Imagem salva em: " + string(texto.begin(), texto.end());
 }
 
 int main(int argc, char *argv[])
@@ -78,8 +86,22 @@ int main(int argc, char *argv[])
     // O sorteio de desempate nao usa mais rand(): e derivado do tick (ver Simulador::escalonarCPUs),
     // entao nao ha semente global a configurar.
 
-    // Cria a janela da aplicação com largura 1200 e altura 750 pixels.
+    // Janela redimensionavel: necessaria para a tela cheia sem bordas (borderless) funcionar.
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+
+    // Cria a janela da aplicação. O tamanho inicial (1600x900) so vale se o usuario sair da tela
+    // cheia (F11); logo em seguida ela e expandida para ocupar o monitor inteiro.
     InitWindow(1600, 900, "Simulador de Escalonamento");
+
+    // TELA CHEIA: modo "borderless windowed" (janela sem bordas do tamanho do monitor). E mais
+    // estavel que a tela cheia exclusiva (nao troca a resolucao do monitor, nao pisca e permite
+    // Alt+Tab normal). Os paineis sao redistribuidos sozinhos pelo layout em interfaceGrafica.cpp.
+    ToggleBorderlessWindowed();
+
+    // Por padrao a Raylib fecha o programa ao apertar ESC. Em tela cheia (sem barra de titulo) isso
+    // faria o usuario perder a simulacao sem querer, entao a tecla de saida e desativada e a
+    // saida e feita pelo botao "Sair" do painel de controle.
+    SetExitKey(KEY_NULL);
 
     // Define a taxa de atualização da janela: até 60 quadros por segundo.
     SetTargetFPS(60);
@@ -87,6 +109,10 @@ int main(int argc, char *argv[])
     // Inicializa a integração entre Raylib e Dear ImGui.
     // O parâmetro true ativa o suporte aos recursos de fonte padrão do rlImGui.
     rlImGuiSetup(true);
+
+    // Nao grava/le o imgui.ini: as posicoes das janelas sao calculadas a cada quadro a partir do
+    // tamanho da tela (mosaico em tela cheia); um layout salvo de outra resolucao so atrapalharia.
+    ImGui::GetIO().IniFilename = nullptr;
 
     // Cria o simulador com os valores lidos do arquivo de configuração.
     Simulador simulador(quantidadeCPUs, quantum, config.algoritmo);
@@ -103,6 +129,8 @@ int main(int argc, char *argv[])
     snprintf(caminhoNovo, sizeof(caminhoNovo), "%s", caminho.c_str());
 
     string mensagem = ""; // resultado da ultima execucao completa, mostrado ao usuario
+    filesystem::path ultimoGantt; // caminho absoluto do ultimo SVG exportado (vazio = nada exportado ainda)
+    bool sair = false;            // true quando o usuario clica em "Sair" 
     for (const string &aviso : config.avisos)
     {
         if (!mensagem.empty())
@@ -110,8 +138,12 @@ int main(int argc, char *argv[])
         mensagem += "Aviso: " + aviso;
     }
     // O loop principal mantém a janela aberta até que o usuário a feche.
-    while (!WindowShouldClose())
+    while (!WindowShouldClose() && !sair)
     {
+        // F11 alterna entre tela cheia e janela (equivale ao botao "Tela cheia" do painel de controle).
+        if (IsKeyPressed(KEY_F11))
+            ToggleBorderlessWindowed();
+
         // Inicia o desenho de um novo quadro da janela Raylib.
         BeginDrawing();
 
@@ -122,8 +154,8 @@ int main(int argc, char *argv[])
         rlImGuiBegin();
 
         // Cria a janela que contém os controles da simulação.
-        posicionarJanela(9, 16, 1078, 135);
-        ImGui::Begin("Controle da simulacao");
+        posicionarJanela(Painel::Controle);
+        ImGui::Begin("Controle da simulacao", nullptr, flagsPainel());
 
         ImGui::Text("Tick atual: %d", simulador.getTickAtual());
 
@@ -152,7 +184,8 @@ int main(int argc, char *argv[])
             // regravar o arquivo a cada clique depois do fim).
             if (!jaTerminada && simulador.todasTerminadas())
                 mensagem = exportarGantt(simulador,
-                                         "Simulacao concluida no tick " + to_string(simulador.getTickAtual()) + ". ");
+                                         "Simulacao concluida no tick " + to_string(simulador.getTickAtual()) + ". ",
+                                         ultimoGantt);
         }
 
         ImGui::SameLine();
@@ -176,7 +209,8 @@ int main(int argc, char *argv[])
             {
                 // A simulacao terminou: gera automaticamente a imagem do Gantt completo (requisito 2.4)
                 mensagem = exportarGantt(simulador,
-                                         "Simulacao concluida no tick " + to_string(simulador.getTickAtual()) + ". ");
+                                         "Simulacao concluida no tick " + to_string(simulador.getTickAtual()) + ". ",
+                                         ultimoGantt);
             }
         }
 
@@ -184,7 +218,46 @@ int main(int argc, char *argv[])
 
         // Permite gerar a imagem a qualquer momento (ex.: depois de um passo a passo), com o que ja foi simulado
         if (ImGui::Button("Exportar Gantt"))
-            mensagem = exportarGantt(simulador, "");
+            mensagem = exportarGantt(simulador, "", ultimoGantt);
+
+        ImGui::SameLine();
+
+        // ATALHOS PARA O GANTT EXPORTADO: abrem a imagem direto (navegador/visualizador padrao) e a
+        // pasta onde ela foi salva, sem o usuario procurar o arquivo na pasta do projeto.
+        // Ficam desabilitados enquanto nenhum Gantt foi exportado.
+        ImGui::BeginDisabled(ultimoGantt.empty());
+        if (ImGui::Button("Abrir Gantt (SVG)"))
+        {
+            string erroAbrir;
+            if (!abrirComProgramaPadrao(ultimoGantt, erroAbrir))
+                mensagem = "Nao foi possivel abrir o Gantt: " + erroAbrir;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Abrir pasta"))
+        {
+            string erroAbrir;
+            if (!abrirPastaDoArquivo(ultimoGantt, erroAbrir))
+                mensagem = "Nao foi possivel abrir a pasta: " + erroAbrir;
+        }
+        ImGui::EndDisabled();
+        if (ultimoGantt.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Exporte o Gantt primeiro (\"Exportar Gantt\" ou ao terminar a simulacao).");
+
+        ImGui::SameLine();
+
+        // Alterna tela cheia/janela (mesma funcao da tecla F11) e fecha o programa.
+        if (ImGui::Button("Tela cheia (F11)"))
+            ToggleBorderlessWindowed();
+        ImGui::SameLine();
+        if (ImGui::Button("Sair"))
+            sair = true;
+
+        // Mostra onde o ultimo Gantt foi salvo (caminho completo), junto dos atalhos.
+        if (!ultimoGantt.empty())
+        {
+            const auto textoCaminho = ultimoGantt.u8string();
+            ImGui::TextDisabled("Ultimo Gantt: %s", string(textoCaminho.begin(), textoCaminho.end()).c_str());
+        }
 
         if (!mensagem.empty())
             ImGui::TextWrapped("%s", mensagem.c_str());
@@ -323,4 +396,4 @@ bool testeLeitor(const string &caminho, Configuracao &config)
         cout << "Prazo: " << tarefa.getPrazo() << endl;
     }
     return true;
-}
+}

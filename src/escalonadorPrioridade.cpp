@@ -83,4 +83,4 @@ evitar uma troca de contexto para a própria tarefa); (2) o prazo da tarefa; (3)
 de ingresso da tarefa: quem chegou antes é escolhida; (4) duração da tarefa: duração
 menor deve se escolhida; (5) sorteio (quando isso acontecer, um elemento gráfico deve
 ser mostrado no gráfico de gantt no momento em que a tarefa escolhida (re)começar
-a execução).*/
+a execução).*/

@@ -1,5 +1,6 @@
 #pragma once
 #include <iostream>
+#include <string>
 #include <vector>
 #include "tarefa.hpp"
 
@@ -15,7 +16,7 @@ enum class TipoEvento
 struct EventoGantt
 {
     int tick;
-    int idTarefa;
+    std::string idTarefa; // ID (string) da tarefa a que o evento se refere
     TipoEvento tipo;
 };
 
@@ -24,7 +25,7 @@ struct EventoGantt
 struct EstadoCPU
 { // salva dados da CPU sem precisar se preocupar com ponteiros
     int id;
-    int idTarefaAtual = -1; // id da tarefa atual que esta executando na CPU, -1 se nao tiver tarefa
+    std::string idTarefaAtual = ""; // id (string) da tarefa executando na CPU; "" (vazio) se nao tiver tarefa
 
     bool ligado = true;
     bool emUso = false;
@@ -36,7 +37,7 @@ struct EstadoCPU
 EstadoCPU cpuSalva;
 
 cpuSalva.id = 0;
-cpuSalva.idTarefaAtual = 5;
+cpuSalva.idTarefaAtual = "T5";
 cpuSalva.ligado = true;
 cpuSalva.emUso = true;
 cpuSalva.tempoDesligado = 0;
@@ -49,9 +50,9 @@ struct EstadoSistema // salva o estado do sistema em determinado tick, para perm
     std::vector<Tarefa> tarefas;
     std::vector<EstadoCPU> cpus;
     std::vector<EventoGantt> eventos; // eventos ate este tick (restaurados ao retroceder)
-    std::vector<int> filaDeProntas;
+    std::vector<std::string> filaDeProntas; // ids (string) das tarefas prontas
 
     int quantum = 0;
     int quantidadeCPUs = 0;
     std::string algoritmo = "RM";
-};
+};

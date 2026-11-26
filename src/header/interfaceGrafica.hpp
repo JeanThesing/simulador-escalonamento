@@ -41,6 +41,24 @@ void desenharLegenda(const Simulador &simulador);
 // fila de prontas global, tarefa em cada CPU e contagem de tarefas por estado.
 void desenharEstadoSistema(const Simulador &simulador);
 
-// Define a posição/tamanho PADRÃO da PRÓXIMA janela ImGui (chamar logo antes do ImGui::Begin).
-// Só vale quando não há layout salvo no imgui.ini.
-void posicionarJanela(float x, float y, float largura, float altura);
+// Cada janela (painel) da interface. O layout em tela cheia distribui estes painéis pela tela.
+enum class Painel
+{
+    Controle, // botões de controle, configuração e atalhos do Gantt (topo, esquerda)
+    CPUs,     // tabela de CPUs (topo, direita)
+    Gantt,    // gráfico de Gantt (esquerda, centro)
+    Legenda,  // legenda do Gantt (esquerda, embaixo)
+    Tarefas,  // tabela de tarefas / TCB (direita, em cima)
+    Estado,   // estado do sistema / debugger (direita, meio)
+    Editar,   // edição da tarefa selecionada (direita, embaixo)
+    Conjunto  // adicionar/remover tarefas (direita, embaixo)
+};
+
+// Posiciona e dimensiona a PRÓXIMA janela ImGui (chamar logo antes do ImGui::Begin).
+// As janelas são distribuídas pela tela inteira e o cálculo é refeito a cada quadro a partir do
+// tamanho ATUAL da janela do programa: ao alternar tela cheia (F11) ou redimensionar, o layout acompanha.
+void posicionarJanela(Painel painel);
+
+// Flags usadas em todos os painéis: ficam fixos no seu lugar (sem mover/redimensionar/recolher),
+// formando um mosaico que ocupa a tela, e sem salvar layout em arquivo (imgui.ini).
+ImGuiWindowFlags flagsPainel();

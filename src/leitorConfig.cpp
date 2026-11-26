@@ -186,7 +186,7 @@ void lerCabecalho(const std::vector<std::string> &campos,
 void lerTarefa(const std::vector<std::string> &campos,
                Configuracao &config,
                int linha,
-               std::set<int> &idsUsados,
+               std::set<std::string> &idsUsados,
                std::set<std::string> &coresUsadas)
 {
     // verificacao da qnt de campos: 6 ou 7 (7 se tiver comentario)
@@ -196,15 +196,18 @@ void lerTarefa(const std::vector<std::string> &campos,
         return;
     }
 
-    int id, ingresso, duracao, periodo, prazo;
+    int ingresso, duracao, periodo, prazo;
+    // O ID e uma STRING (ex.: "T1", "BS01"). Normalizado: sem espacos nas pontas e em MAIUSCULAS,
+    // pois o arquivo nao diferencia maiusculas/minusculas (requisito 3.3.2): "t1" e "T1" sao o mesmo ID.
+    const std::string id = normalizarId(campos[0]);
     std::string cor = campos[1];
 
     bool valido = true;
 
     // validacao do id
-    if (!lerInt(campos[0], id) || id <= 0)
+    if (id.empty())
     {
-        registrarErro(config, linha, "ID invalido");
+        registrarErro(config, linha, "ID invalido (o ID nao pode ser vazio)");
         valido = false;
     }
 
@@ -250,14 +253,14 @@ void lerTarefa(const std::vector<std::string> &campos,
     // Verifica se o ID já foi utilizado
     if (idsUsados.count(id) > 0)
     {
-        registrarErro(config, linha, "ID repetido");
+        registrarErro(config, linha, "ID repetido: \"" + id + "\" (IDs nao diferenciam maiusculas de minusculas)");
         return;
     }
 
     // ignora tarefas aperiódicas no Projeto A
     if (periodo == 0)
     {
-        registrarAviso(config, linha, "Tarefa aperiodica ignorada");
+        registrarAviso(config, linha, "Tarefa aperiodica \"" + id + "\" ignorada");
         return;
     }
 
@@ -290,7 +293,7 @@ bool carregarConfiguracao(const std::string &caminho, Configuracao &config)
         return false;
     }
 
-    std::set<int> idsUsados;
+    std::set<std::string> idsUsados;
     std::set<std::string> coresUsadas;
 
     std::string linha;
@@ -344,4 +347,4 @@ bool carregarConfiguracao(const std::string &caminho, Configuracao &config)
 
     // retorna true se n tiver erros, false se tiver erros
     return config.erros.empty();
-}
+}
